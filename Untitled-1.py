@@ -4,12 +4,37 @@
 import requests
 import json
 import os
+from pathlib import Path
+
+
+def read_env_file(path):
+    """读取项目根目录下的本地 .env，环境变量优先。"""
+    values = {}
+    if not path.exists():
+        return values
+    for raw_line in path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        values[key.strip()] = value.strip().strip('"').strip("'")
+    return values
+
+
+_ENV = read_env_file(Path(__file__).with_name(".env"))
+
+
+def config_value(name, default=""):
+    return os.environ.get(name, _ENV.get(name, default))
 
 # 之所以这里先搞2个变量来存下具体使用DS什么模型+包括具体api_url的原因在于
 # 当你直接把这2个常量写在开头的时候，后续你想要进行修改，你直接就能在开头修改。
 
-MODEL="deepseek-v4-flash"
-API_URL="https://api.deepseek.com/v1/chat/completions"
+MODEL=config_value("MODEL_ID", "deepseek-chat")
+API_BASE_URL=config_value("MODEL_BASE_URL", "https://api.deepseek.com/v1").rstrip("/")
+API_URL=f"{API_BASE_URL}/chat/completions"
+API_KEY=config_value("MODEL_API_KEY")
+TIMEOUT_SECONDS=float(config_value("MODEL_TIMEOUT_SECONDS", "60"))
 
 def get_stock_price(stock_code):
     """
@@ -78,7 +103,7 @@ def run_tool(name,arguments):
 
 def call_llm(messages,tools=None):# tools=None是给tools取默认值，不传tools时它就是None。
 
-    api_key=os.getenv("DEEPSEEK_API_KEY")  # 从环境变量读取密钥，避免将真实密钥写入源代码
+    api_key=API_KEY  # 从 .env 或环境变量读取密钥，避免将真实密钥写入源代码
     if not api_key:# 这里判断api_key是否为空
         return mock_llm(messages,tools)# 则返回假大模型mock_llm()
 
@@ -93,7 +118,7 @@ def call_llm(messages,tools=None):# tools=None是给tools取默认值，不传to
     if tools:# 如果传入的tools不为空
         payload["tools"]=tools # 将"tools":tools作为key-value添加进payload。
 
-    resp=requests.post(API_URL,headers=headers,json=payload,timeout=30)
+    resp=requests.post(API_URL,headers=headers,json=payload,timeout=TIMEOUT_SECONDS)
     # 这里使用requests.post()将api_url、headers送进DeepSeek网页中，
     # json=payload等价于：data=json.dumps(payload),headers={"Content-Type":"application/json"}
     # 即把payload这个字典通过json.dumps()方法转换为json内容，算是序列化
