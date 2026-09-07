@@ -216,3 +216,11 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Local credentials and raw agent traces
+.env.*
+!.env.example
+traces/raw/
+traces/*.json
+traces/*.jsonl
+traces/*.txt
