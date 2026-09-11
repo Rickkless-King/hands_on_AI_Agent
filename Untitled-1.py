@@ -1,99 +1,53 @@
 # 总结一下目前的agent:
-# 首先还是先import os、requests、json 以及load_dotenv用来加载本地.env文件
-# 在开头写好常量，后续修改起来方便很多，写好包括使用什么模型、api url、超时时间、以及从.env中获取大模型的API KEY
-# 在真实的Agent中，Agent的性格或者说角色都是单独使用SOUL.md进行定义，而非仅仅在role:system,content里面简单写几句话
-# 这里用字符串来代替真实的SOUL.md。SOUL里面包括【身份】比如你是什么，擅长什么、【性格】：一般来说写专业、简洁、可靠，回答问题时先给结论，再给数据支撑、
-# 【行为准则】我理解这个例子里面只有get_stock_change和get_stock_price两个工具函数，所以写的一一对应，比如用户想要查询股价时，调用get_stock_price进行查询，用户想要查询涨跌幅时，调用get_stock_change进行查询。
-# 然后说明如果工具函数查不到的数据，不能编造，如实告知用户没有查到。这里就有个问题：我不知道在真实Agent比如workbuddy中，真的是每有一个工具函数，就写一条对应的行为准则吗？很多通用性Agent不得写上几百条？
-# 除了【行为准则】外，还规定了【能力边界】，只能查询价格和涨跌幅两类数据，这个我理解也是因为例子中工具函数只有get_stock_change和get_stock_price2种？但真实Agent中应该是怎么写呢？
-# 这一点需要你去看包括workbuddy、OpenCode等市面上的Agent后回答我。
-# 然后就是2个工具函数：get_stock_change和get_stock_price，这里写死了2个fake_db数据库，后续可以从腾讯财经、雅虎财经、Finnhub、AlphaVantage等数据源直接获取数据
-# 在真实的agent中，有许多.skill.md文件，比如dd.skill.md。
-# skill里面包含5个字段：【name】技能名称、【description】干什么、【when_to_use】什么时候使用、【function】真正的python函数、【parameters】需要哪些参数
-# “下面的build_tools()从这里生成【说明书Tools】，Registry从这里生成【注册表】，以后加新技能只改这一处”，这句话我其实是没有看懂的
-# 具体来看SKILLS是一个列表，里面的元素是字典，不知道真实的SKILLS里面长什么样？
-# 字典里面的key分别为："name"对应的value为"get_stock_price"，“description”对应的value为“查询A股美股某只股票的当前价格”，“when_to_use”：对应的value为“当用户询问股票价格、股价、多少钱时”，
-# “function”对应的value为get_stock_price，参数“parameters”对应的value是一个子字典，子字典里面写的是“stock_code”，对应的value为描述“股票代码、例如600519、300750等”。
-# 总之我看下来感觉这个字典就是一个tool schema的增强版，写法跟tool schema类似？
-# 接着是定义一个叫build_tools的函数，接收参数skills，按照字符串里面的描述，意思是在上面的SKILLS列表里面写了类似tool schema的字典，
-# 然后根据上面写的字典，能够自动生成真正的tool schema？然后你告诉我.skill.md的工程化价值，在于能够批量生成tool schema?
-# 继续往下具体看：首先搞一个叫tools的空列表，然后开始skills里的for循环：首先搞一个空字典properties，然后在里面继续进行一个for循环：
-# 但是目前看到这里我不是很懂这个s["parameters"].items()有什么、是什么意思？
-# 然后我也看不懂这个properties[pname]={"type":"string","description":pdesc}
-# 接下来就是在for循环里循环构建tool schema工具说明书了，接着就是TOOLS=build_tools(SKILLS)
-# 将SKILLS列表作为参数传入build_tools函数中，
-# 如果是将SKILLS传入到build_tools函数中去，相当于build_tools函数里面的第一个for循环中的s就是一个字典，
-# 那么s["parameters"]对应的就是字典{"stock_code": "股票代码，例如 600519（贵州茅台）、300750（宁德时代）"},
-# 这里不知道.items()方法是什么意思，我估计就是分别取出两个字符串“stock_code”和“股票代码，例如 600519（贵州茅台）、300750（宁德时代）”吧
-# 然后往properties空字典里面添加key和value。按照我的理解就分别是“stock_code”和“股票代码，例如 600519（贵州茅台）、300750（宁德时代）”了。
-# 即properties字典里面的第一个元素是“stock_code”：{“type":"string","description":"股票代码，例如 600519（贵州茅台）、300750（宁德时代）"}
-# 接着就是往空列表tools里面进行添加字典，字典完全仿照tool schema的格式，for循环全部都添加完之后，将添加好的tools列表返回
-# 接着是注册函数Registry，用了一个推导式，相当于往空字典Registry里面添加了key-value字符串，其中key为字符串，value为真正的工具函数名。
-# 接着定义了工具调度器函数run_tool，接收2个参数，分别为name、arguments
-# 通过Registry.get()方法将真正工具函数返回到func，并使用func(**arguments)解包操作，但是具体什么是解包，我有些忘记了。。。
-# 接着就是记录一切的trace及相关函数。先搞一个空列表trace，
-# 定义一个log函数并接收参数event_type和detail。然后往trace里面添加字典元素，
-# “stpe”对应value为trace列表的长度+1，“type”即为event_type，“detail”对应的value为detail
-# 然后定义一个show_trace()函数，里面搞了一个for循环，对于trace列表里的元素，直接打印对应的value吧，比如e["step"]/e["type"]/e["detail"]
-# 接着定义了一个print_json函数，接收title和obj2个参数，打印出title，这里我不是很懂json.dumps是将python字典转换为json字符串？还是要看obj是什么东西？
-# 接着就是DEMO_TOOL_CALL和DEMO_FINAL_ANSWER，这两个是没有api key时用来展示真实大模型返回结构用的，
-# 注意，大模型在正式输出答案之前，一直在做的事情就是工具调用。
-# 首先来看，DEMO_TOOL_CALL是一个json字符串？？或者是是python里面的字典？里面的key包括"id"/"object"/"created"，其中"id"算是本次tool_call的身份证号吧，具体"id"内容为"chatcmpl-demo-001",
-# "object"在json字符串中对应python的字典，"chat.completion"包括API_URL里面的“xxx/chat/completion”都是OpenAI的规范或者说格式，即“chat completion”对话补全？我理解的对吧？
-# "created"表示本次tool call的生成时间，1710000000表示从1970年1月1日0点开始进行计算。
-# “model”不再解释，表示本次发出tool call的大模型是“deepseek-v4-flash"。
-# 这里我其实有一个疑惑的地方，真实大模型返回的重要内容也是集中在"choices"对应的value里面吗？或者我的问题是，大模型真实会返回"choices"及其对应的key-value键值对吗？
-# 继续分析"choices"对应的value是一个列表，里面里面的元素是字典，第一个字典里面的第一个键值对是"index":0，表示这是返回的第一条tool call?
-# 我是不是可以理解大模型一次可能返回多个tool call，所以得有index编号？
-# 从“message”里对应的value才是真正消耗token/花钱的内容？里面为tool call的具体内容，
-# 首先是"role":"assistant"确认是大模型发出的，"content"为None，表示本次大模型没有直接输出内容，
-# "tool_calls"对应的value为一个列表，列表里面的元素又是字典，其中"id"可以这么理解，大模型现在要进行工具调用，并且还附带给了一个编号"id"，
-# 后续你工具调用结果返回的时候，也要返回这个“id”，来证明你返回的结果对应的是这个请求。
-# 然后“type”说明这个“tool_calls”类型为函数function，具体调用了什么函数呢，在"function"的value里面写了具体是调用名叫get_stock_price、参数arguments为stock_code，但是我这里有点不明白为什么要跟一个600519？这是大模型在给工具函数举个例子吗？
-# 还是说本身因为教学的缘故这么写？但我想问，实际情况如何呢？
-# 接着是“finish_reason”，对应的value是"tool_calls",这里写的是大模型结束本次输出的原因，我理解一般来说有3种？第一种是“stop”、第二种是“tool_calls"、第三种情况是达到大模型最大能够生成的上下文长度了？out of length？
-# 接着就是附带从大模型远程服务器发回来的统计，其实整个DEMO_TOOL_CALL里面，除了"choices"[0]["message"]里面的内容是消耗token的，其他的都不消耗token，包括“usage”都是顺带生成的
-# "usage"里面第一个"prompt_tokens"表示表示像SOUL等system prompt+你的输入 user prompt一共输入是150token，然后本次tool call输出的messages里面的内容是25token，两者合计是175token，
-# 但这里我又有一个疑问，缓存命中率是怎么计算的？根据上述3个数字，能计算得到缓存命中率吗？
-# 讲了DEMO_TOOL_CALL之后，继续讲DEMO_FINAL_ANSWER，之前说过，大模型会一直返回tool call直到获取的信息足够支撑其输出最终答案。
-# 首先还是“id"/"object"/"created"/"model"/这些大模型服务器自动顺带生成的内容，核心的还是"choices"里面的内容，
-# “index”对应的key为0，表示这是第一条消息？但是这里我不太能理解：大模型有可能一次发出多条tool call,所以需要index编号进行区分顺序？
-# 但已经到了大模型生成最终内容的阶段，为什么还需要"index":0表示是第一条回答？接着，还是"messages"里面是最终回答：
-# "role":"assistant"表示内容是由大模型发出的，具体的"content"内容为xxxx。
-# “finish_reason”写的是“stop”。所以如果大模型返回的是“content”，“finish_reason”就写“stop”？
-# 接下来usage继续统计prompt_tokens(这里我其实很好奇，如果上一轮是工具调用的话，user没有新的输入，所以我理解上一轮的total tokens应该就是这一轮的prompt tokens，或者小于本轮的Promopt tokens？)、completion_tokens，两个相加就是total_tokens。
-# 接着就是call_llm函数，接收参数包括messages和tools，如果没有tools，则默认值为None。
-# 我之前其实没有接触过缓存优化，然后这里告诉我：DeepSeek会缓存请求里的公共前缀，命中缓存的token更便宜？这块其实我不是很懂，我需要你帮我解释？我其实一直不清楚什么叫缓存？什么又叫命中缓存？为什么命中缓存的token能更便宜？
-# 这边提醒我：SOUL要放在最前面，因为其一直没有变，意思是让DeepSeek远程服务器缓存SOUL？这样每次把内容送进DeepSeek远程服务器的时候，就会命中SOUL的缓存，因而大幅节约成本？
-# 接着说历史对话要放在SOUL的后面，我觉得这句话是不是忽略了.skill.md？我理解SOUL和.skill.md都应该放在最前面吧？
-# 我理解的顺序不应该是SOUL.md、.skill.md以及tool schema这些固定不变的东西不应该都放在最前面吗？然后才是不断变多的历史对话？
-# 接着看call_llm函数的具体内容：将从.env里获取到的api key添加到字符串“Bearer ”里面去，作为“Authorization”的value值。
-# 接着Content-Type里面写application/json，我其实一直没搞懂headers为什么要写这两个东西？有什么用？
-# 然后说payload的组织顺序就是缓存优化的体现？仔细看payload，是一个字典，里面是{"model":MODEL,"messages":messages}这里仅仅只能看出MODEL放在messages去前面。
-# 然后tools我理解应该是tool schema工具函数调用说明书吧？然后往payload里面添加"tools":tools键值对。
-# 然后print_json将payload内容打印出来？
-# 如果api_key为空，那么not api_key为正，继续往下开始if判断，接着使用 messages[-1]["role"]判断是否为"tool",这里其实我还是不太懂，如果为tool，不是说明"role":"tool"吗？
-# 意味着目前messages里面最后一个字典的组成是{"role":"tool",xxxx}?为什么就能判断接下来就应该是整理为最终答案DEMO_FINAL_ANSWER呢？
-# 还是说因为如果是{"role":"assistant",xxxx}即≠“tool”，所以判断为DEMO_TOOL_CALL？
-# 如果api_key为正的话，requests.post将api_url、headers、json化payload一起发送给DeepSeek的远程服务器
-# 使用.raise_for_status()查询状态码？
-# 然后.json()将获取到的json内容反序列化为python字典？
-# 然后整个call_llm函数返回 data["choices"][0]["message"]里的内容。
-# 接着就是主函数main，将之前写的SOUL作为"role":"system","content"里面的内容，这里我就很好奇，如果是SOUL.md、.skill.md怎么插入作为“content”的内容呢？
-# 首先把接下来的会话放进while True里面，这样用户想输入的时候可以一直输入，不想的时候可以break跳出While True的无限循环
-# input获取用户的输入，如果用户输入的内容是trace，就调用show_trace函数，然后继续。
-# 如果用户输入的是quit/q/exit，就直接break终止循环。
-# 接下来，将"user_input"和user_input作为log函数的输入，其实就是event_type事件类型为"user_input"，具体内容为user_input
-# 然后通过append方法将用户的输入放进messages里面，然后将messages和TOOLS也就是工具函数调用说明书作为参数放入call_llm函数里面去，并将返回的结果
-# 放入msg里面。msg里面有"tool_calls"时，将msg里面“tool_calls”对应的value放入tool_calls变量中，
-# 然后使用.append方法将其放入到messages里面。
-# 接下来这个for循环是为了应付tool_calls里不止一个工具调用吗？我看获取name和args是为了将其存放进log函数里面用来记录
-# 然后run_tool(name,args)用来获取工具函数调用后的结果，然后把工具函数调用结果打印出来。
-# 最后把工具结果使用append方法添加进messages里面。
-# 但我有点没看懂这个for x in tool_calls循环，意思是如果不止一个工具调用的话，都要一个个执行run_tool函数，然后把调用工具函数的结果都添加到messages里面去？
-# 所以工具调用函数的结果都添加进messages之后，再执行call_llm，此时获取最终的结果，因为此时不满足while msg.get("tool_calls")，因为call_llm已经不会返回tool_calls了，只会返回content内容
-# 因此用msg["content"]获取内容后放进变量reply里面。最后记录log("final_answer",reply)，并将最终回答继续添加进messages里面
-# 为什么已经有了最终回答reply，还需要添加进messages里面？因为用户可能继续提问，那模型就得知道刚刚的回答是什么？
+# 首先还是import包括os、requests、json，然后想要os.getenv()，得先 from dotenv，然后再load_dotenv()加载本地的环境变量？
+# from pathlib import Path，这个我理解是为了获取本地的其他文件，比如SOUL.md、fundamental_analysis.skill.md。
+# finnhub和fredapi是为了获取Finnhub和FRED里面关于美国宏观经济数据以及美国股票数据。
+# import pdfplumber是为了解析那本PDF书籍
+# 目前没有看到需要用到datetime/math/pandas的地方
+# 首先还是在开头写好常量，后续这样修改好修改一点
+# 我不是很懂有时候需要load_dotenv()才能获取环境变量，有时候又不需要？
+# 这个PROJECT_DIR = Path(__file__).resolve().parent 我理解是获取同一个文件夹下的其他文件的方式？因为python里面区分A文件夹和B文件夹的方式是，如果目前在B文件夹而想要引用A文件夹里面的内容，就得from A import xxx，同时A文件夹里面还会有一个__pycache__的空文件进行区分？
+# .parent()只限定了在当前文件Untitled-1.py的父文件夹里面去寻找？
+# 寻找到了SOUL.md及fundamental_analysis.skill.md后，使用.read_text()方法读取相关内容，encoding=utf-8意味着转换为utf-8格式的内容？并将内容分别赋值给SOUL和SKILL变量?所以此时SOUL和SKILL这两个变量里面就是字符串？
+# 然后就是开始定义具体的工具函数：1.read_fred_series接收参数series_id和observation_start。
+# 包括fred_previous_value接收series和months参数。fred_yoy接收series参数，目前看到这里我其实不知道这三个参数的作用是什么？
+# 接着是get_macro_economic_data()函数，返回包含汇率、利率、通胀和GDP在内不同数据的字典。
+# 然后是get_stock_profile(symbol)函数，接收股票代码作为输入参数，返回包含名称、行业、ipo时间、币种、来源、市值、官网、描述在内的字典。
+# 接着是get_real_time_data(symbol)函数，接收股票代码作为输入参数，返回最新获取价格、当日最高价/最低价、开盘价、以及前一个交易日的收盘价，包括上述数据更新的时间。
+# 然后就是get_company_news获取symbol公司从str_time到end_time时间段内的公司新闻。
+# get_company_peers获取symbol公司的竞争对手。get_earning_calendar获取symbol公司从str_time到end_time之间的营收情况，具体来看，包括股票代码、报告区间、财报发布时间、预计营收、实际营收、预期EPS、实际EPS和发布时间。
+# get_specific_time_period_earnings_calendar获取str_time和end_time之间的数据，这个函数会返回特定时间段之内所有披露财报的公司的相关数据。
+# get_company_basic_financials(symbol_1,symbol_2)，光看这个函数名称，其实不太理解为什么其需要symbol_1和symbol_2这两个参数。
+# 然后这个函数返回股票代码、本次输出数据范围、最近10个交易日平均交易量、52周最高、52周最低、52周最低点发生日期、基于过去52周每日收盘价计算的价格回报率。
+# Beta系数、流动比率历史变化情况、每股对应销售额历史变化情况、净利润历史变化情况。
+# get_stock_inside_transactions获取在特定日期内symbol公司内部人士增持/减持股票情况，返回包括股票代码、交易人姓名、交易后持有的股份、相较于上一次披露，股份变化情况，提交日期、交易日期、交易代码、平均交易价格等信息的字典
+# get_financials_reported获取已报告的财务数据，symbol我理解是股票代码，但是这里freq_time指的是什么？然后返回股票代码、对应的CIK编码和具体的财务数据。
+# get_stock_fillings获取symbol公司在str_time和end_time期间在SEC备案文件。
+# 接着就是PDF_path，我理解这里Path()方法获取的内容是字符串？
+# 然后定义了一个PDF_pages空列表，with pdfplumber.open(PDF_path) as pdf这个函数我都没看懂，我猜一下：首先是从第一页开始使用for循环，
+# 用.extract_text()方法获取pdf里面的内容并存放在text变量里面，page_number从1开始计数，
+# 然后将每一页的内容连同页码一同添加到PDF_pages这个空列表里面。
+# 除了将pdf内容连同页码一同添加到PDF_pages这个空列表里面外，还定义了一个search_pdf的函数，接收参数query，
+# 后续通过.append()方法将search_pdf功能函数添加到tool schema工具函数调用说明里面。其中说明了参数为query，是检索关键词，例如“止损”，
+# 结合其description描述，我理解就是当用户的问题涉及《原版海龟交易法则》这本书的内容且问题里带有“止损”这样的字眼时，大模型返回function calling时，其参数为query(比如说“止损”)。
+# 继续返回search_pdf函数，query.lower()我理解是无关大小写统一变成小写,但.split()方法什么意思我不太清楚，
+# 如果not keywords为True，说keywords是空的，就报错。如果keywords不为空的话，results变量里装一个空列表，
+# PDF_pages列表里面装的是字典元素，然后又把文本内容拿出来赋给变量text，
+# 接着看外层的score=sum()，这是一个求和函数，即刚才拿出来text内容通过.lower()方法变为小写，但是.count(word) for word in keywors 我理解这里是一个推导式。
+# 但是这里又有之前.split()方法的问题了，大模型传入的query如果就是“止损”这样精简的字样，那么.split()方法有什么用？
+# 还有就是如果query就是一个词比如说“止损”的话，那么for word in keywords这种循环似乎也没有意义了吧？所以我还是需要你告诉我keywords究竟是什么？
+# 如果求和的结果score大于0，表示keywords出现不止一次？然后通过.append()方法构造一个列表，列表里面的元素是字典，字典的构成包括页码数page、内容text和score出现次数。
+# 这results.sort()我是没看懂，key=lambda item:item["score"]我也没有看懂，reverse=True是什么意思呢？
+# 最终，search_pdf函数返回的是PDF_path，我理解这不是返回一个字符串吗？.name是什么意思？
+# results[：4]不是取到倒数第四个吗？然后你搞一段note的字典，里面写三句话是啥意思？
+# 接着就是在tool schema里面写好工具函数调用说明，写好Registry，将字符串转换为真正的工具函数。
+# 但是在run_tool函数里面，又有一个我看不懂的地方了：一般来说func is None，直接return 错误就行了，为什么还要json.dumps()呢？
+# 接着 isinstance(arguments,dict)我理解判断arguments是否为dict类型，即是否为字典类型？
+# result=func(**arguments)是解包操作，获取的结果不是本来也是python字典吗？为什么还return json.dumps()感觉好像是python字典转换为了json字符串？
+# try except里面的e写的太复杂了，直接return f"失败原因是{e}"不就行了吗？
+# trace、log、show_trace这些不变，还是没太懂这个print_json函数
+# DEMO_TOOL_CALL和DEMO_FINAL_ANSWER这两个字典不说了，就是给我看结构的，我大概都懂了
+# 然后就是call_llm函数
 import os
 import requests
 import json
@@ -105,9 +59,10 @@ from fredapi import Fred
 import datetime
 import math
 import pandas as pd
+import pdfplumber
 
 # 常量
-MODEL = "deepseek-v4-flash"
+MODEL = "deepseek-v4.1-flash-expires-on-0910"
 API_URL = "https://api.deepseek.com/v1/chat/completions"
 TIMEOUT_SECONDS = 90
 
@@ -435,6 +390,56 @@ def get_stock_filings(symbol,str_time,end_time):
     stock_filings=finnhub_client.filings(symbol=symbol,_from=str_time,to=end_time)
     return stock_filings
 
+PDF_path=Path(r"C:\Users\ROG\OneDrive\Desktop\原版海龟交易法则.pdf")
+# 程序启动时读一次PDF，按页保存文字。
+# 注意：保存在python内存，不代表已经全部发给大模型
+PDF_pages=[]
+with pdfplumber.open(PDF_path) as pdf:
+    for page_number,page in enumerate(pdf.pages,start=1):
+        text=page.extract_text() or ""
+
+        if text.strip():
+            PDF_pages.append({
+                "page":page_number,
+                "text":text
+            })
+
+def search_pdf(query):
+    # 模型传入简短关键词，例如"止损”或“头寸 规模"
+    keywords=query.lower().split()
+    if not keywords:
+        return {"error":"请提供检索关键词"}
+    results=[]
+
+    for page in PDF_pages:
+        text=page['text']
+
+        # 关键词出现次数越多，暂时认为这一页越相关
+        score=sum(
+            text.lower().count(word)
+            for word in keywords
+        )
+        if score >0:
+            results.append({
+                "page":page["page"],
+                "text":text,
+                "score":score
+            })
+    results.sort(
+        key=lambda item :item["score"],
+        reverse=True
+    )
+    # 只把最相关的页面返回给模型
+    return {
+        "source":PDF_path.name,
+        "results":results[:4],
+        "note":(
+            "页码为PDF文件页序，从封面算第1页",
+            "不一定等于书上印刷页码",
+            "仅提取文字，未识别图片，没有命中不代表书中没有"
+        )
+    }
+
 Tool_Schema = [
     {
         "type": "function",
@@ -696,6 +701,25 @@ Tool_Schema = [
     }
 ]
 
+Tool_Schema.append({
+    "type":"function",
+    "function":{
+        "name":"search_pdf",
+        "description":"检索《原版海龟交易法则》PDF中的文字，返回相关页面原文和页码，用户询问这本书的规则、头寸、入市、止损、推出等内容时使用。请提炼简短关键词，不要把整句问题作为关键词，多个关键词用空格隔开，例如头寸、规模",
+        "parameters":{
+            "type":"object",
+            "properties":{
+                "query":{
+                    "type":"string",
+                    "description":"检索关键词，例如：止损"
+                }
+            },
+            "required":["query"],
+            "additionalProperties":False
+        }
+    }
+})
+
 # 保留你主循环原来使用的 TOOLS 名称
 TOOLS = Tool_Schema
 
@@ -710,7 +734,8 @@ Registry = {
     "get_company_basic_financials": get_company_basic_financials,
     "get_stock_inside_transactions": get_stock_inside_transactions,
     "get_financials_reported": get_financials_reported,
-    "get_stock_filings": get_stock_filings
+    "get_stock_filings": get_stock_filings,
+    "search_pdf":search_pdf
 }
 
 def run_tool(name, arguments):
@@ -767,22 +792,26 @@ DEMO_TOOL_CALL={
     "created":1710000000,
     "model":MODEL,
     "choices":[{
-        "index":0,
-        "message":{
+        "index":0,# 你当前每次只接收1个候选回答，所以看到的通常都是0
+        "message":{# "message"里面的内容计completion_tokens，用户发的message+sOUL.md/.skill.md计prompt_tokens
             "role":"assistant",
             "content":None,
-            "tool_calls":[{
+            "tool_calls":[{# 大模型返回几个工具调用，tool_calls列表里面就有几个字典元素
                 "id":"call_demo_001",
                 "type":"function",
                 "function":{
                     "name":"get_stock_price",
-                    "arguments":'{"stock_code":"600519"}'
+                    "arguments":'{"stock_code":"600519"}'# 当用户询问“请为我查询600519的价格”时，大模型会从这句话里面抽取出股票代码600519作为stock_code的参数
                 },
             }]
         },
-        "finish_reason":"tool_calls",
+        "finish_reason":"tool_calls",# finish_reason主要有4种：stop/tool_calls/length/content_filter
     }],
     "usage":{"prompt_tokens":150,"completion_tokens":25,"total_tokens":175},
+    # "usage"里面的prompt_tokens、completion_tokens、total_tokens都是普通统计，不包含缓存拆分，
+    # 要计算缓存命中率还需要prompt_cache_hit_tokens命中缓存的输入token和prompt_cache_miss_tokens未命中缓存的输入tokens
+    # DeepSeek服务器把你prompt的开头部分(前缀)算过一次后“存起来”，下次如果开头一样，就直接复用上次的计算结果，不用重新算。省了GPU算力，所以打折。
+
 }
 
 DEMO_FINAL_ANSWER={
@@ -818,7 +847,7 @@ def call_llm(messages,tools=None):
     headers={
         "Authorization":f"Bearer {api_key}",
         "Content-Type":"application/json"
-    }
+    }# Authorization身份凭证，Content-Type说明请求体格式
 
     # payload的组织顺序就是缓存优化的体现
     # model(固定)→messages(SOUL开头)→tools
