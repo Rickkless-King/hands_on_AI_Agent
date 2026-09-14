@@ -1,53 +1,37 @@
 # 总结一下目前的agent:
-# 首先还是import包括os、requests、json，然后想要os.getenv()，得先 from dotenv，然后再load_dotenv()加载本地的环境变量？
-# from pathlib import Path，这个我理解是为了获取本地的其他文件，比如SOUL.md、fundamental_analysis.skill.md。
-# finnhub和fredapi是为了获取Finnhub和FRED里面关于美国宏观经济数据以及美国股票数据。
-# import pdfplumber是为了解析那本PDF书籍
-# 目前没有看到需要用到datetime/math/pandas的地方
-# 首先还是在开头写好常量，后续这样修改好修改一点
-# 我不是很懂有时候需要load_dotenv()才能获取环境变量，有时候又不需要？
-# 这个PROJECT_DIR = Path(__file__).resolve().parent 我理解是获取同一个文件夹下的其他文件的方式？因为python里面区分A文件夹和B文件夹的方式是，如果目前在B文件夹而想要引用A文件夹里面的内容，就得from A import xxx，同时A文件夹里面还会有一个__pycache__的空文件进行区分？
-# .parent()只限定了在当前文件Untitled-1.py的父文件夹里面去寻找？
-# 寻找到了SOUL.md及fundamental_analysis.skill.md后，使用.read_text()方法读取相关内容，encoding=utf-8意味着转换为utf-8格式的内容？并将内容分别赋值给SOUL和SKILL变量?所以此时SOUL和SKILL这两个变量里面就是字符串？
-# 然后就是开始定义具体的工具函数：1.read_fred_series接收参数series_id和observation_start。
-# 包括fred_previous_value接收series和months参数。fred_yoy接收series参数，目前看到这里我其实不知道这三个参数的作用是什么？
-# 接着是get_macro_economic_data()函数，返回包含汇率、利率、通胀和GDP在内不同数据的字典。
-# 然后是get_stock_profile(symbol)函数，接收股票代码作为输入参数，返回包含名称、行业、ipo时间、币种、来源、市值、官网、描述在内的字典。
-# 接着是get_real_time_data(symbol)函数，接收股票代码作为输入参数，返回最新获取价格、当日最高价/最低价、开盘价、以及前一个交易日的收盘价，包括上述数据更新的时间。
-# 然后就是get_company_news获取symbol公司从str_time到end_time时间段内的公司新闻。
-# get_company_peers获取symbol公司的竞争对手。get_earning_calendar获取symbol公司从str_time到end_time之间的营收情况，具体来看，包括股票代码、报告区间、财报发布时间、预计营收、实际营收、预期EPS、实际EPS和发布时间。
-# get_specific_time_period_earnings_calendar获取str_time和end_time之间的数据，这个函数会返回特定时间段之内所有披露财报的公司的相关数据。
-# get_company_basic_financials(symbol_1,symbol_2)，光看这个函数名称，其实不太理解为什么其需要symbol_1和symbol_2这两个参数。
-# 然后这个函数返回股票代码、本次输出数据范围、最近10个交易日平均交易量、52周最高、52周最低、52周最低点发生日期、基于过去52周每日收盘价计算的价格回报率。
-# Beta系数、流动比率历史变化情况、每股对应销售额历史变化情况、净利润历史变化情况。
-# get_stock_inside_transactions获取在特定日期内symbol公司内部人士增持/减持股票情况，返回包括股票代码、交易人姓名、交易后持有的股份、相较于上一次披露，股份变化情况，提交日期、交易日期、交易代码、平均交易价格等信息的字典
-# get_financials_reported获取已报告的财务数据，symbol我理解是股票代码，但是这里freq_time指的是什么？然后返回股票代码、对应的CIK编码和具体的财务数据。
-# get_stock_fillings获取symbol公司在str_time和end_time期间在SEC备案文件。
-# 接着就是PDF_path，我理解这里Path()方法获取的内容是字符串？
-# 然后定义了一个PDF_pages空列表，with pdfplumber.open(PDF_path) as pdf这个函数我都没看懂，我猜一下：首先是从第一页开始使用for循环，
-# 用.extract_text()方法获取pdf里面的内容并存放在text变量里面，page_number从1开始计数，
-# 然后将每一页的内容连同页码一同添加到PDF_pages这个空列表里面。
-# 除了将pdf内容连同页码一同添加到PDF_pages这个空列表里面外，还定义了一个search_pdf的函数，接收参数query，
-# 后续通过.append()方法将search_pdf功能函数添加到tool schema工具函数调用说明里面。其中说明了参数为query，是检索关键词，例如“止损”，
-# 结合其description描述，我理解就是当用户的问题涉及《原版海龟交易法则》这本书的内容且问题里带有“止损”这样的字眼时，大模型返回function calling时，其参数为query(比如说“止损”)。
-# 继续返回search_pdf函数，query.lower()我理解是无关大小写统一变成小写,但.split()方法什么意思我不太清楚，
-# 如果not keywords为True，说keywords是空的，就报错。如果keywords不为空的话，results变量里装一个空列表，
-# PDF_pages列表里面装的是字典元素，然后又把文本内容拿出来赋给变量text，
-# 接着看外层的score=sum()，这是一个求和函数，即刚才拿出来text内容通过.lower()方法变为小写，但是.count(word) for word in keywors 我理解这里是一个推导式。
-# 但是这里又有之前.split()方法的问题了，大模型传入的query如果就是“止损”这样精简的字样，那么.split()方法有什么用？
-# 还有就是如果query就是一个词比如说“止损”的话，那么for word in keywords这种循环似乎也没有意义了吧？所以我还是需要你告诉我keywords究竟是什么？
-# 如果求和的结果score大于0，表示keywords出现不止一次？然后通过.append()方法构造一个列表，列表里面的元素是字典，字典的构成包括页码数page、内容text和score出现次数。
-# 这results.sort()我是没看懂，key=lambda item:item["score"]我也没有看懂，reverse=True是什么意思呢？
-# 最终，search_pdf函数返回的是PDF_path，我理解这不是返回一个字符串吗？.name是什么意思？
-# results[：4]不是取到倒数第四个吗？然后你搞一段note的字典，里面写三句话是啥意思？
-# 接着就是在tool schema里面写好工具函数调用说明，写好Registry，将字符串转换为真正的工具函数。
-# 但是在run_tool函数里面，又有一个我看不懂的地方了：一般来说func is None，直接return 错误就行了，为什么还要json.dumps()呢？
-# 接着 isinstance(arguments,dict)我理解判断arguments是否为dict类型，即是否为字典类型？
-# result=func(**arguments)是解包操作，获取的结果不是本来也是python字典吗？为什么还return json.dumps()感觉好像是python字典转换为了json字符串？
-# try except里面的e写的太复杂了，直接return f"失败原因是{e}"不就行了吗？
-# trace、log、show_trace这些不变，还是没太懂这个print_json函数
-# DEMO_TOOL_CALL和DEMO_FINAL_ANSWER这两个字典不说了，就是给我看结构的，我大概都懂了
-# 然后就是call_llm函数
+# 如果你已经在Windows环境变量、终端或启动程序设置了MODEL_API_KEY，就不需要load_dotenv加载，否则就需要load_dotenv加载环境变量
+# __file__当前python文件的路径，Path(__file__)把路径包装成一个Path对象，Path(__file__).resolve得到解析后的绝对路径，Path(__file__).resolve().parent得到这个文件所在的目录
+# 之后的PROJECT_DIR/"SOUL.md"是在拼接路径
+# SOUL=(PROJECT_DIR/"SOUL.md").read_text(encoding="tuf-8")按照UTF-8编码规则，把文件中的字节解码成Python字符串。
+# Path(__file__)包装成Path对象，获得.name/.parent/.read_text()等能力
+# .resolve()解析成绝对路径，.parent去掉文件名，只剩所在目录。所以PROJECT_DIR=这个py文件所在的文件夹。
+# SOUL=(PROJECT_DIR/"SOUL.md").read_text(encoding="utf-8") /在Path对象之间是路径拼接运算符，相当于C:/user/SOUL.md
+# .read_text(encoding="utf-8")按照UTF-8规则把文件里的字节解码成Python字符串。
+# with pdfplumber.open(PDF_path) as pdf:首先with价值在于无论中途是否报错，最后都会自动关闭，这是python处理“需要打开/关闭的资源(文件、连接、数据库)的标准写法。
+# enumerate(xx,start=1)给每一个元素编号，从1开始(不写start默认从0开始)。
+# 用pdfplumber里面的.extract_text()方法获取pdf里面的内容并存放在text变量里面。
+# .split()按空格把字符串切成列表，比如“头寸 规模”，query.lower().split()为["头寸"，"规模"]。
+# results.sort()对results列表原地排序，reserve=True表示从大到小排序。lambda item:item["score"]取出item里面的score。
+# 整个results.sort(key=lambda item:item["score"],reserve=True)把所有页按照命中次数从多到少排好，取出前4页。
+# isinstance(对象，dict)，判断这个对象是不是dict字典类型，返回True/False。
+# if func is None:return json.dumps(xxx)，因为run_tool的return结果都要塞进messages的“content”里面，而OpenAI要求内容必须为字符串。所以要么统一为原生字符串，要么统一为JSON字符串
+# print_json()是一个美化打印器，ensure_ascii=False中文原样显示，indent=2，缩进2空格。
+# 首先我们需要知道，当我们将json字符串发给远程大模型API时，字符串内容被Embedding为高维向量[0.1,290,...,0.5],语义相近的token在高维向量空间里面距离也很近。但是光解析为高维向量空间还不够，还是得去看所在上下文，每个词会被算出QKV三个向量，
+# 拿着这个词的Q去跟所有词的K进行相似度对比打分，打分高的，就多读取其V，由于LLM生成回答是逐“token”生成的，生成N个字时，模型要把前面N-1个token重新计算K、V，因此就需要KV Cache，把已经算过的K、V矩阵缓存在显存里，生成新Token时不再重复算前面的(针对单次回答)。
+# 而DeepSeek的所谓“跨请求复用前缀”意思是：刚才提到的KV Cache只负责一次对话生成，但现实中，因为harness的存在，导致每次输入给LLM的请求都带着同样的SOUL、SKILL、TOOLS，因此DeepSeek干的事情就是，把对话补全开头的公共部分对应的QKV计算结果持久化存储起来，下次的请求开头完全一致的话，直接跳过
+# 一致那段的prefill计算，而省了prefill预填充的钱，GPU的用量就少了。但是要求前缀必须“字节级一致”，差一个空格、一个换行都不行。
+# JSON对象是无序的，key的顺序不影响DeepSeek解析，但是JSON里面messages列表里的元素顺序及其重要(缓存前缀就靠这个顺序)。
+# 然后是main()主函数，在之前我们已经定义了SOUL和sKILL，这里采用的方式是"role":"system","content":SOUL+"只有用户要求基本面分析时，才使用接下来的基本面分析方法"+SKILL，这里算是做了一个字符串的拼接。主流的做法也是进行字符串的拼接。
+# While True开启的无限循环，本质上允许用户在终端随时进行对话，除非用户关闭了VScode或者输入退出的几个关键词。
+# input方法获取用户的输入并将其赋给user_input变量，然后如果转换为小写的user_input是“trace”字符串的话，启动show_trace()方法并继续，
+# 如果是quit/q/exit三个字符串中的其中一个，则break退出While True的无限循环
+# 接着记录用户的输入user_input，然后将user_input添加到messages里面，接着将messages和工具函数说明书TOOLS作为参数送进call_llm函数中
+# 如果msg里带的有"tool_calls",首先获取msg["tool_calls"]里的内容并将其赋给变量tool_calls，然后继续往messages里面添加tool_calls的内容，
+# 接着是一个for循环，因为大模型一次是能够返回好几个function calling，所以使用for循环，将每一个function calling单独摘出来，用log函数进行记录。
+# 然后真实调用run_tool函数获取结果result并记录，接着将工具调用的函数名称、参数和工具调用的结果都打印出来.
+# 最后将工具调用结果result添加到messages里面去。
+# 再调用一次call_llm函数得到msg结果，如果此时msg结果里没有tool_calls，说明大模型不再需要工具调用，并且已经生成了最终答案。
+# 接着msg["content"]将大模型最后生成的结果赋给变量reply，接着log函数记录，并将最终结果添加到messages里面，以便后续用户提问时，大模型知晓之前的回答。
 import os
 import requests
 import json
@@ -785,7 +769,7 @@ def print_json(title,obj):
     print(title)
     print(json.dumps(obj,ensure_ascii=False,indent=2))
 
-# 演示数据
+# 演示数据   data["choices"][0]["message"]
 DEMO_TOOL_CALL={
     "id":"chatcmpl-demo-001",
     "object":"chat.completion",
