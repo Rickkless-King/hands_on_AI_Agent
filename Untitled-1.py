@@ -1,41 +1,68 @@
-# 总结一下目前的agent:
-# 如果你已经在Windows环境变量、终端或启动程序设置了MODEL_API_KEY，就不需要load_dotenv加载，否则就需要load_dotenv加载环境变量
-# __file__当前python文件的路径，Path(__file__)把路径包装成一个Path对象，Path(__file__).resolve得到解析后的绝对路径，Path(__file__).resolve().parent得到这个文件所在的目录
-# 之后的PROJECT_DIR/"SOUL.md"是在拼接路径
-# SOUL=(PROJECT_DIR/"SOUL.md").read_text(encoding="tuf-8")按照UTF-8编码规则，把文件中的字节解码成Python字符串。
-# Path(__file__)包装成Path对象，获得.name/.parent/.read_text()等能力
-# .resolve()解析成绝对路径，.parent去掉文件名，只剩所在目录。所以PROJECT_DIR=这个py文件所在的文件夹。
-# SOUL=(PROJECT_DIR/"SOUL.md").read_text(encoding="utf-8") /在Path对象之间是路径拼接运算符，相当于C:/user/SOUL.md
-# .read_text(encoding="utf-8")按照UTF-8规则把文件里的字节解码成Python字符串。
-# with pdfplumber.open(PDF_path) as pdf:首先with价值在于无论中途是否报错，最后都会自动关闭，这是python处理“需要打开/关闭的资源(文件、连接、数据库)的标准写法。
-# enumerate(xx,start=1)给每一个元素编号，从1开始(不写start默认从0开始)。
-# 用pdfplumber里面的.extract_text()方法获取pdf里面的内容并存放在text变量里面。
-# .split()按空格把字符串切成列表，比如“头寸 规模”，query.lower().split()为["头寸"，"规模"]。
-# results.sort()对results列表原地排序，reserve=True表示从大到小排序。lambda item:item["score"]取出item里面的score。
-# 整个results.sort(key=lambda item:item["score"],reserve=True)把所有页按照命中次数从多到少排好，取出前4页。
-# isinstance(对象，dict)，判断这个对象是不是dict字典类型，返回True/False。
-# if func is None:return json.dumps(xxx)，因为run_tool的return结果都要塞进messages的“content”里面，而OpenAI要求内容必须为字符串。所以要么统一为原生字符串，要么统一为JSON字符串
-# print_json()是一个美化打印器，ensure_ascii=False中文原样显示，indent=2，缩进2空格。
-# 首先我们需要知道，当我们将json字符串发给远程大模型API时，字符串内容被Embedding为高维向量[0.1,290,...,0.5],语义相近的token在高维向量空间里面距离也很近。但是光解析为高维向量空间还不够，还是得去看所在上下文，每个词会被算出QKV三个向量，
-# 拿着这个词的Q去跟所有词的K进行相似度对比打分，打分高的，就多读取其V，由于LLM生成回答是逐“token”生成的，生成N个字时，模型要把前面N-1个token重新计算K、V，因此就需要KV Cache，把已经算过的K、V矩阵缓存在显存里，生成新Token时不再重复算前面的(针对单次回答)。
-# 而DeepSeek的所谓“跨请求复用前缀”意思是：刚才提到的KV Cache只负责一次对话生成，但现实中，因为harness的存在，导致每次输入给LLM的请求都带着同样的SOUL、SKILL、TOOLS，因此DeepSeek干的事情就是，把对话补全开头的公共部分对应的QKV计算结果持久化存储起来，下次的请求开头完全一致的话，直接跳过
-# 一致那段的prefill计算，而省了prefill预填充的钱，GPU的用量就少了。但是要求前缀必须“字节级一致”，差一个空格、一个换行都不行。
-# JSON对象是无序的，key的顺序不影响DeepSeek解析，但是JSON里面messages列表里的元素顺序及其重要(缓存前缀就靠这个顺序)。
-# 然后是main()主函数，在之前我们已经定义了SOUL和sKILL，这里采用的方式是"role":"system","content":SOUL+"只有用户要求基本面分析时，才使用接下来的基本面分析方法"+SKILL，这里算是做了一个字符串的拼接。主流的做法也是进行字符串的拼接。
-# While True开启的无限循环，本质上允许用户在终端随时进行对话，除非用户关闭了VScode或者输入退出的几个关键词。
-# input方法获取用户的输入并将其赋给user_input变量，然后如果转换为小写的user_input是“trace”字符串的话，启动show_trace()方法并继续，
-# 如果是quit/q/exit三个字符串中的其中一个，则break退出While True的无限循环
-# 接着记录用户的输入user_input，然后将user_input添加到messages里面，接着将messages和工具函数说明书TOOLS作为参数送进call_llm函数中
-# 如果msg里带的有"tool_calls",首先获取msg["tool_calls"]里的内容并将其赋给变量tool_calls，然后继续往messages里面添加tool_calls的内容，
-# 接着是一个for循环，因为大模型一次是能够返回好几个function calling，所以使用for循环，将每一个function calling单独摘出来，用log函数进行记录。
-# 然后真实调用run_tool函数获取结果result并记录，接着将工具调用的函数名称、参数和工具调用的结果都打印出来.
-# 最后将工具调用结果result添加到messages里面去。
-# 再调用一次call_llm函数得到msg结果，如果此时msg结果里没有tool_calls，说明大模型不再需要工具调用，并且已经生成了最终答案。
-# 接着msg["content"]将大模型最后生成的结果赋给变量reply，接着log函数记录，并将最终结果添加到messages里面，以便后续用户提问时，大模型知晓之前的回答。
+# 但是创建Path对象并不意味着已经读取PDF，甚至不保证这个文件一定存在。PDF_pages空列表用来存放之后整理出的“页码+文字”。
+# pdfplumber.open(PDF_path)打开地址指向的文件，得到一个PDF对象。 pdf.pages取出pdf这个对象的页面列表。
+# for page_number,page in enumerate(pdf.pages,start=1):第一轮for循环输出的是(1,第一页对象)
+# page.extract_text()获取页面内容，返回字符串内容。
+# 接着是search_pdf函数，接收参数为query，query是大模型简短的关键词，比如说“止损/平仓/止盈/头寸”等。
+# 首先将keywords小写且.split()方法将字符串拆成列表，接着搞一个空列表叫results。
+# 接着对于PDF_pages里面的元素(也就是字典)，page["text"]赋给变量text。
+# 接着是text.lower().count(word) for word in keywords，意思是对于keyowrds里面的元素，.count()方法计算其在小写的text内容里面出现的次数
+# 外面再包裹一个sum函数，同来统计不同关键词在该页面中一共出现的次数。
+# 如果score大于0，弄一个字典添加到空列表results里面，字典的元素包括页码page，内容text，不同关键词出现的总次数score。
+# 接着使用.sort()方法对results按照score关键词求和数从大到小进行排序。
+# 最后search_PDF函数返回字典，其中PDF_path.name表示该Path对象的名字，"results"对应的value选取整个results列表前4个元素。
+# 然后就是手打的3个字符串，我理解也是给大模型看的：告诉大模型首先从第一页开始计算页码，然后可能跟书中标注的页码冲突，并且说明了仅仅提取文字，未识别到图片。
+# 接着就是给大模型看的工具函数调用说明Tool_Schema。
+# 然后把search_pdf这个功能函数也通过append方法添加进去。接着搞一个字典Registry。
+# 接着是run_tool函数，接收name和arguments2个参数，如果传入的name找不到对应的func，报错。
+# 如果传入run_tool函数的arguments不是dict，报错arguments必须是dict。
+# 使用**解包操作符将arguments输进func函数里面，得到结果result。
+# 最终run_tool函数返回result。
+# 接着还是像之前一样：搞一个空列表叫trace，一个log函数、show_trace函数，再制作一个print_json辅助函数
+# 接着写的是DEMO_TOOL_CALL和DEMO_FINAL_ANSWER两个模拟大模型返回function calling和输出最终答案。
+# 以DeepSeek为例，其"id"返回的字符串长度为36。"object"确实写的是"chat.completion","created"也写的是Unix时间。
+# 但是像我其实塞进requests.post()里面的是"deepseek-v4.1-flash-expires-on-0910"，但实际其响应的"model"是"deepseek-flash",
+# "choices"里面除了"index"/"message"/"finish_reason"外还多了一个"logprobs"，你可以理解为大模型生成内容的自信程度吧？以及"reasoning_content"，
+# 然后"usage"里面更加细分，包括了"prompt_cache_hit_tokens"和"prompt_cache_miss_tokens"，可用于计算缓存命中率。
+# 然后DeepSeek真实返回的"system_fingerprint"，表示后端配置指纹
+# 接着就是新增的hide_api_keys函数，接收text作为参数。里面有一个for循环，如果大模型的API KEY、finnhub的API KEY、FRED的API KEY逐个进行检查。
+# text=text.replace(key,"[密钥已隐藏]")意味着将key替换为[密钥已隐藏]。
+# 然后我看了一下，在call_llm函数中，当requests.post()方法将大模型返回的内容赋给resp变量时，还有一个resp.ok判断请求是否成功。接着送进hide_api_keys()里面的参数是resp.text。
+# .ok和.text是resp自带的属性。然后就是call_llm函数，还是接收messages和tools2个参数，其中tools没有的话默认为None。首先将大模型API_KEY赋给api_key变量。
+# 如果不为空的话，就是requests.post将API_URL、headers、json、timeout打包发送到大模型远程服务器里去。如果resp.ok为None，将resp.status_code属性打印出来，同时将上面提到的hide_api_keys(resp.text)打印出来
+# 然后是make_system_message()函数，函数里首先定义了一个空列表catalog_line，然后在SKILL_CATALOG.items()里面开启for循环，.items()遍历外层字典的key和value。按照上面的SKILL_CATALOG内容，name="us-equity-fundamentals",info={"description":xxx,"path":xxx}
+# 接下来我也没看懂:"\n".join(catalog_lines)，目前SKILL_CATALOG只有一个元素，.join()方法作用是拼接/n+字符串
+# 然后return一个字典，字典里面是似乎是在模拟Agent系统提示词？"content"里面soul拼接字符串再拼接catalog_text字符串，然后又拼接了几句话。
+# 然后就是本会话历史已经包含该技能正文时，可以直接沿用，无需重复读取——我理解就是如果之前的聊天内容里面已经有了比如甲SKILL的说明及用法，就不需要重复让大模型去function calling。
+# 接着才是read_skill()函数，接收skill_name作为参数。首先是获取SKILL_CATALOG里面的skill_name对应的value，并将value赋给info变量，这里我们知道info变量是一个字典。
+# list(SKILL_CATALOG)得到所有key组成的列表，["us-equity-fundamentals"]
+# 接着是新增的会话保存与恢复函数。首先是SESSION_DIR存放的是PROJECR_DIR拼接"sessions",我实际找到了，是D:\codex-test\hands_on_AI_Agent\sessions文件
+# SESSION_DIR是Path对象 SESSION_FILE是Path对象。
+# 然后就是save_session函数，接收参数messages。首先是SESSION_DIR表示D:\codex-test\hands_on_AI_Agent\sessions，这里.mkdir(exist_ok=True)表示创建这个目录，如果目录已经存在，因为“已经存在”而报错，但仍可能因权限不足等原因失败
+# json.dumps()将messages内容从python列表转换为字符串，indent=2表示2个缩进。
+# text.replace()是字符串内容替换，temporary_file.replace()是文件移动/替换。
+# 接着是load_session()函数，.exist()方法返回布尔值。
+
+# SESSION_FILE.exists()返回布尔值。即如果D:\codex-test\hands_on_AI_Agent\sessions\current.json存在，那么在用户正式输入前提示“发现上次会话，输入y恢复，其他输入开始新会话:”
+# 如果用户输入了y，即choices=="y"，load_session()函数返回messages并将其赋给变量restored。如果resotred为空，直接返回？
+# 如果为空，将restored赋给变量messages。然后打印，已恢复xx条消息。
+# 如果用户输入的内容不是"y"，打印"新会话下一次保存时会替换旧会话"。如果SESSION_FILE文件不存在，
+# while True开启持续循环以便用户随时能够继续与大模型对话。使用user_input获取用户输入，如果user_input为空，continue这里的意思是跳过剩下的循环里的内容，直接开启下一次用户输入的循环
+# 将用户输入小写赋给command变量，如果用户输入的是"trace",直接show_trace，跳过循环里接下来的部分。如果用户输入的是"/save",调用save_session保存对话，并继续continue跳过剩余部分。
+# 如果用户输入的是“/load”，将load_session()也就是return得到的messages赋给变量restored，并且如果messages不为空的话，再将restored赋给messages。打印"会话已恢复"。
+# 接着如果用户输入的command是quit/q/exit这三个字符串里的其中之一，接着调用save_session(messages)打印“已保存，再见”break结束while循环，执行了break就不会执行while。
+# 接着获取messages的长度并将其赋给round_start。接着使用log函数进行记录，然后往messages里面添加用户的输入内容。调用call_llm函数并将其返回给变量msg。
+# 当msg对应"tool_calls"有value时，将msg["tool_calls"]赋给变量tool_call。然后接着将msg直接添加到messages里面。
+# 接着开始tool_calls的for循环，首先获取function calling里工具函数的名字name，然后将里面的参数通过json.loads转换为python字典args？
+# 使用log函数进行记录。然后调用run_tool函数得到工具函数调用结果result，继续使用log函数进行记录。接着打印工具函数调用名称。
+
+# 但是为什么是直接del messages[round_start:]是撤销这一轮追加的消息，删除下标从round_start开始直到末尾的元素。原因是：这一轮没有完成，先恢复上一轮成功结束时的状态，否则下次输入新问题时，可能带着未完成的工具链。
+# 然后打印本轮未完成，已撤回本轮消息，错误类型:",type(error)我理解是错误类型，__name__是类名字字符串比如RuntimeError
+
+
 import os
+from dotenv import load_dotenv
 import requests
 import json
-from dotenv import load_dotenv
 from pathlib import Path
 import finnhub
 from fredapi import Fred
@@ -46,9 +73,9 @@ import pandas as pd
 import pdfplumber
 
 # 常量
-MODEL = "deepseek-v4.1-flash-expires-on-0910"
-API_URL = "https://api.deepseek.com/v1/chat/completions"
-TIMEOUT_SECONDS = 90
+MODEL="deepseek-flash"
+API_URL="https://api.deepseek.com/chat/completions"
+TIMEOUT_SECONDS=90
 
 load_dotenv()
 API_KEY=os.getenv("MODEL_API_KEY")
@@ -57,15 +84,10 @@ finnhub_client=finnhub.Client(api_key=finnhub_api_key)
 fred_api_key=os.getenv("FRED_API_KEY")
 fred_client=Fred(api_key=fred_api_key)
 
-PROJECT_DIR = Path(__file__).resolve().parent
+PROJECT_DIR=Path(__file__).resolve().parent
 
-SOUL = (PROJECT_DIR / "SOUL.md").read_text(encoding="utf-8")
-SKILL = (
-    PROJECT_DIR / "fundamental_analysis.skill.md"
-).read_text(encoding="utf-8")
+SOUL=(PROJECT_DIR/"SOUL.md").read_text(encoding="utf-8")
 
-
-# 开始从FRED和Finnhub获取宏观经济和美股相关数据信息
 # FRED小辅助函数：最新值去掉缺失项；同比按日期找去年同期，避免错位。
 def read_fred_series(series_id, observation_start):
     series = fred_client.get_series(series_id, observation_start=observation_start)
@@ -74,7 +96,6 @@ def read_fred_series(series_id, observation_start):
     if series.empty:
         raise ValueError("没有有效的FRED观测值")
     return series
-
 
 def fred_previous_value(series, months):
     # 月度同比传12，季度同比也传12；月度变化传1。
@@ -89,7 +110,6 @@ def fred_yoy(series):
     if previous is None or previous == 0:
         return None
     return round((float(series.iloc[-1]) / previous - 1) * 100, 2)
-
 
 def get_macro_economic_data():
     """
@@ -375,8 +395,9 @@ def get_stock_filings(symbol,str_time,end_time):
     return stock_filings
 
 PDF_path=Path(r"C:\Users\ROG\OneDrive\Desktop\原版海龟交易法则.pdf")
-# 程序启动时读一次PDF，按页保存文字。
+# 程序启动时读一次PDF，按页保存文字
 # 注意：保存在python内存，不代表已经全部发给大模型
+
 PDF_pages=[]
 with pdfplumber.open(PDF_path) as pdf:
     for page_number,page in enumerate(pdf.pages,start=1):
@@ -389,7 +410,7 @@ with pdfplumber.open(PDF_path) as pdf:
             })
 
 def search_pdf(query):
-    # 模型传入简短关键词，例如"止损”或“头寸 规模"
+    # 模型传入简短关键词，例如“止损”或“头寸 规模”
     keywords=query.lower().split()
     if not keywords:
         return {"error":"请提供检索关键词"}
@@ -398,22 +419,12 @@ def search_pdf(query):
     for page in PDF_pages:
         text=page['text']
 
-        # 关键词出现次数越多，暂时认为这一页越相关
-        score=sum(
-            text.lower().count(word)
-            for word in keywords
-        )
+        score=sum(text.lower().count(word) for word in keywords)
         if score >0:
-            results.append({
-                "page":page["page"],
-                "text":text,
-                "score":score
-            })
-    results.sort(
-        key=lambda item :item["score"],
-        reverse=True
-    )
-    # 只把最相关的页面返回给模型
+            results.append({"page":page["page"],"text":text,"score":score})
+
+    results.sort(key=lambda item:item["score"],reverse=True)
+
     return {
         "source":PDF_path.name,
         "results":results[:4],
@@ -704,8 +715,7 @@ Tool_Schema.append({
     }
 })
 
-# 保留你主循环原来使用的 TOOLS 名称
-TOOLS = Tool_Schema
+TOOLS=Tool_Schema
 
 Registry = {
     "get_macro_economic_data": get_macro_economic_data,
@@ -722,41 +732,37 @@ Registry = {
     "search_pdf":search_pdf
 }
 
-def run_tool(name, arguments):
-    # 通过工具名称，找到真正的Python函数
-    func = Registry.get(name)
+def run_tool(name,arguments):
+    # 通过工具名称name，找到真正的python函数
+    func=Registry.get(name)
 
     if func is None:
         return json.dumps({
-            "error": "未知工具，请使用已提供的工具名称"
-        }, ensure_ascii=False)
-
-    if not isinstance(arguments, dict):
+            "error":"未知工具，请使用已提供的工具名称。"
+        })
+    if not isinstance(arguments,dict):
         return json.dumps({
-            "error": "工具参数必须是字典"
-        }, ensure_ascii=False)
+            "error":"工具参数必须是字典"
+        })
 
     try:
         # 将参数字典展开，传给函数
-        result = func(**arguments)
+        result=func(**arguments)
 
         # 转成字符串，供主循环回填到tool消息中
-        return json.dumps(result, ensure_ascii=False)
-
+        return json.dumps(result,ensure_ascii=False)
     except Exception as e:
         # 不直接输出可能包含密钥或请求地址的原始异常
         return json.dumps({
-            "error": "工具执行或结果转换失败",
-            "error_type": type(e).__name__
-        }, ensure_ascii=False)
-
-
+            "error":"工具执行或结果转换失败",
+            "error_type":type(e).__name__
+        })
 
 # trace用来记录
 trace=[]
 
 def log(event_type,detail):
-    trace.append({'step':len(trace)+1,'type':event_type,"detail":detail})
+    trace.append({'step':len(trace)+1,'type':event_type,'detail':detail})
 
 def show_trace():
     print("Trace回放")
@@ -795,7 +801,6 @@ DEMO_TOOL_CALL={
     # "usage"里面的prompt_tokens、completion_tokens、total_tokens都是普通统计，不包含缓存拆分，
     # 要计算缓存命中率还需要prompt_cache_hit_tokens命中缓存的输入token和prompt_cache_miss_tokens未命中缓存的输入tokens
     # DeepSeek服务器把你prompt的开头部分(前缀)算过一次后“存起来”，下次如果开头一样，就直接复用上次的计算结果，不用重新算。省了GPU算力，所以打折。
-
 }
 
 DEMO_FINAL_ANSWER={
@@ -814,27 +819,23 @@ DEMO_FINAL_ANSWER={
     "usage":{"prompt_tokens":250,"completion_tokens":30,"total_tokens":280}
 }
 
-# 大脑函数 含缓存优化的payload组织
+# 【新增】错误输出的小辅助函数：只遮蔽已配置的密钥，不改变原始错误。
+# HTTP响应或异常有时会回显请求内容，因此不直接打印headers或密钥。
+def hide_api_keys(text):
+    for key in (API_KEY, finnhub_api_key, fred_api_key):
+        if key:
+            text = text.replace(key, "[密钥已隐藏]")
+    return text
+
+# 大脑函数
 def call_llm(messages,tools=None):
-    """
-    大脑函数
-    【缓存优化的关键】
-    DeepSeek会缓存请求里的【公共前缀】。命中缓存的token更便宜。
-    所以要：
-    1.SOUL(system消息)放在messages最前面 -其永远不变
-    2.对话历史放在SOUL后面 -每一轮都在变
-    3.tools也是稳定的 -方面
-    这样每轮请求，开头那段(SOUL+tools)都一样→缓存命中率高→省钱
-    """
-    api_key = API_KEY
+    api_key=API_KEY
 
     headers={
         "Authorization":f"Bearer {api_key}",
         "Content-Type":"application/json"
     }# Authorization身份凭证，Content-Type说明请求体格式
 
-    # payload的组织顺序就是缓存优化的体现
-    # model(固定)→messages(SOUL开头)→tools
     payload={"model":MODEL,"messages":messages}
     if tools:
         payload["tools"]=tools
@@ -844,67 +845,250 @@ def call_llm(messages,tools=None):
     if not api_key:
         print("演示模式：未检测到API KEY，展示官方真实结构示例")
         if messages[-1]["role"]=="tool":
-            data=DEMO_FINAL_ANSWER
-        else:
             data=DEMO_TOOL_CALL
+        else:
+            data=DEMO_FINAL_ANSWER
     else:
         try:
             resp=requests.post(API_URL,headers=headers,json=payload,timeout=TIMEOUT_SECONDS)
+            # 【新增】服务端拒绝请求时，先显示状态码与原因，再抛出异常。
+            # 原先只看到RuntimeError，无法区分模型名、鉴权或其他请求问题。
+            if not resp.ok:
+                print("HTTP状态码:", resp.status_code)
+                print("服务端返回:", hide_api_keys(resp.text))
             resp.raise_for_status()
             data=resp.json()
-        except requests.RequestException as exc:
-            raise RuntimeError(f"大模型 API 请求失败：{exc}") from exc
-
+        except requests.RequestException as e:
+            raise RuntimeError(f"大模型API请求失败:{e}") from e
     print_json("收回来的data",data)
     return data["choices"][0]["message"]
 
-# 主函数
-def main():
-    # 关键：用SOUL作为system消息(而不是随手写一句)
-    # SOUL是稳定前缀、放最前面→缓存命中的基础
-    messages=[{"role":"system","content":SOUL+
-               "\n\n只有用户要求基本面分析时，才使用以下流程；"
-               +"简单查询直接调用对应工具。\n\n"+SKILL}]
+# 【新增】：技能目录、按需读取与工具注册
+# 目录只记录名称、用途和文件位置：此时没有读取skill正文
+# 如果只有一个skill，用普通字典就够了，不需要学习目录扫描或YAML解析
+SKILL_CATALOG={
+    "us-equity-fundamentals":{
+        "description":"用于深入分析美股公司的基本面：单独查报价、新闻或解释概念时不用。",
+        "path":PROJECT_DIR/"fundamental_analysis.skill.md"
+        # /在这里表示把文件名拼接到文件夹路径后面
+    }
+}
 
-    print("===Agent阶段2：灵魂+技能+省钱基础===")
-    print("输入trace回放：输入quit退出 \n")
+def make_system_message():
+    # 每次新建会话时，只把SOUL、使用规则和skill的目录交给模型
+    # 原先SOUL+SKILL的全文拼接删除掉，以达到按需加载的目的
+    catalog_lines=[]
+    for name,info in SKILL_CATALOG.items():
+        catalog_lines.append(name+":"+info["description"])
+
+    # join把多行列表用换行符连接成一个字符串
+    catalog_text="\n".join(catalog_lines)
+    return{
+        "role":"system",
+        "content":SOUL+"\n\n可用技能目录:\n"+catalog_text
+        +"\n 需要基本面分析时，先调用 read_skill 读取对应方法，再按方法开展分析。"
+        +"\n 本会话历史已经包含该技能正文时，可以直接沿用，无需重复读取。"
+        +"\n read_skill 返回开发者维护的方法文件，其他工具资料仍只作为证据"
+    }
+
+def read_skill(skill_name):
+    info=SKILL_CATALOG.get(skill_name)
+    if info is None:
+        return {"ok":False,"error":"没有这个技能","available":list(SKILL_CATALOG)}
+    try:
+        # 只有执行到这里，才真正打开文件、读取正文
+        content=info["path"].read_text(encoding="utf-8")
+    except (OSError,UnicodeError):
+        return {"ok":False,"error":"技能文件不存在、无法读取或不是UTF-8编码"}
+
+    # 返回字典：原来的run_tool会用json.dumps转为字符串
+    # 原主循环再把字符串放进 role=tool 消息，模型才真正看到正文
+    return {"ok":True,"skill_name":skill_name,"content":content}
+
+
+# 【新增】：读取技能的工具
+READ_SKILL_SCHEMA={
+    "type":"function",
+    "function":{
+        "name":"read_skill",
+        "description":"读取技能目录中的完整操作方法，需要基本面分析且历史未加载该技能时使用。",
+        "parameters":{
+            "type":"object",
+            "properties":{
+                "skill_name":{
+                    "type":"string",
+                    "description":"技能目录中的名称",
+                    "enum":list(SKILL_CATALOG),
+                }
+            },
+            "required":["skill_name"],
+            "additionalProperties":False,
+        },
+    },
+}
+
+TOOLS.append(READ_SKILL_SCHEMA)
+Registry["read_skill"]=read_skill
+
+
+# 【新增】会话保存与恢复函数
+# 目前只管理一个文件，不引入会话列表、数据库和复杂命名
+SESSION_DIR=PROJECT_DIR/"sessions"
+SESSION_FILE=SESSION_DIR/"current.json"
+
+def save_session(messages):
+    # 一个完整回合结束后调用本函数
+    # 工具循环中途不要保存：assistant发起的工具调用可能还没有全部结果
+    try:
+        # exist_ok=True 表示文件夹已有时不报错
+        SESSION_DIR.mkdir(exist_ok=True)
+        text=json.dumps(messages,ensure_ascii=False,indent=2)
+
+        # 先写临时文件，再替换正式文件；减少写到一半留下损坏JSON的机会
+        # 这是单进程版，不支持2个程序同时写同一个会话
+        temporary_file=SESSION_DIR/"current.tmp"
+        temporary_file.write_text(text,encoding="utf-8")
+        temporary_file.replace(SESSION_FILE)
+    except (OSError,TypeError,ValueError):
+        print("会话保存失败，请检查目录权限或消息格式")
+        return False
+    return True
+
+def load_session():
+    # None表示没有恢复成功，不自动覆盖磁盘上的旧文件
+    if not SESSION_FILE.exists():
+        print("没有找到已保存的会话")
+        return None
+
+    try:
+        text=SESSION_FILE.read_text(encoding="utf-8")
+        messages=json.loads(text)
+    # 【修改】JSONDecodeError才是JSON解析失败的异常；JSONDecoder是解析器类。
+    except(OSError,UnicodeError,json.JSONDecodeError):
+        print("会话读取失败：文件无法读取或JSON格式已损坏；原文件保留")
+        return None
+
+    # 下面是基础格式检查，不是完整的聊天协议校验器
+    # 当前只恢复本程序保存的完整回合，不拿任何外部JSON当会话
+    if not isinstance(messages,list) or not messages:
+        print("会话必须是非空的消息列表")
+        return None
+    for x in messages:
+        if not isinstance(x,dict):
+            print("每条消息都必须是字典")
+            return None
+        if x.get("role") not in ("system","user","assistant","tool"):
+            print("消息角色无效")
+            return None
+        if "content" not in x:
+            print("消息缺少content字段")
+            return None
+
+    if messages[0].get("role")!="system":
+        print("第一条消息应当是system消息")
+        return None
+
+    # 系统消息单独存在表示新会话，否则必须会以最终assistant回答结束
+    last=messages[-1]
+    if len(messages) > 1 and (
+        last.get("role") !="assistant" or last.get("tool_calls")
+    ):
+        print("这份会话没有停在完整回答之后，暂不恢复")
+        return None
+
+    # 【新增】检查通过后，把消息列表交还调用者。
+    # 缺少return时，Python默认返回None，主程序会误以为恢复失败。
+    return messages
+
+# 修改：已整合新增功能的完整主循环
+def main():
+    messages=[make_system_message()]
+
+    # 主动选择恢复，避免你以为是新对话，实际却带着上一次的上下文
+    if SESSION_FILE.exists():
+        choice=input("发现上次会话，输入y恢复，其他输入开始新会话:").strip().lower()
+        if choice=="y":
+            restored=load_session()
+            if restored is None:
+                # 读文件时停止，避免下一次自动保存覆盖待排查文件
+                return
+            messages=restored
+            print("已恢复",len(messages),"条消息(包含系统和工具消息)。")
+        else:
+            print("新会话下一次保存时会替换旧会话")
+    print("输入 /save 保存，/load 恢复，trace查看本次运行日志，quit保存并退出")
 
     while True:
-        user_input=input("用户输入：").strip()
+        user_input=input("用户输入:").strip()
+        if not user_input:
+            continue # 空输入不调用模型
 
-        if user_input.lower()=="trace":
+        command=user_input.lower()
+        if command=="trace":
             show_trace()
             continue
-        if user_input.lower() in ("quit","q","exit"):
-            show_trace()
-            print("再见")
-            break
+        if command=="/save":
+            if save_session(messages):
+                print("会话已保存")
+            continue
+        if command=="/load":
+            restored=load_session()
+            if restored is not None:
+                messages=restored
+                print("会话已恢复")
+            continue
+        if command in ("quit","q","exit"):
+            if save_session(messages):
+                print("已保存，再见")
+                break
+            # 保存失败留在程序里，方便重试
+            continue
 
-        log("user_input",user_input)
-        messages.append({"role":"user","content":user_input})
-
-        msg=call_llm(messages,tools=TOOLS)
-
-        while msg.get("tool_calls"):
-            tool_calls=msg["tool_calls"]
-            messages.append({"role":"assistant","content":None,"tool_calls":tool_calls})
-
-            for x in tool_calls:
-                name=x["function"]["name"]
-                args=json.loads(x["function"]["arguments"])
-                log("tool_call",f"调用{name},参数{args}")
-                result=run_tool(name,args)
-                log("tool_result",result)
-                print(f"[工具调用]{name},参数{args}")
-                print(f"[工具调用]{result}")
-                messages.append({"role":"tool","tool_call_id":x["id"],"content":result})
-
+        # 记录本轮前的长度，失败时删掉未完成回合，防止保存半截工具链
+        # 这里安全是因为本轮只追加消息，没有修改旧消息的内容
+        round_start=len(messages)
+        try:
+            log("user_input",user_input)
+            messages.append({"role":"user","content":user_input})
             msg=call_llm(messages,tools=TOOLS)
 
-        reply=msg["content"]
-        log("final_answer",reply)
-        messages.append({"role":"assistant","content":reply})
-        print(f"\n 大模型的回答:{reply}\n")
+            while msg.get("tool_calls"):
+                tool_calls=msg["tool_calls"]
+                # 保留模型消息的附加字段，例如返回的reasoning_content
+                # role=assistant和tool_calls中的调用ID需要与后面的tool结果配对
+                messages.append(msg)
+
+                for call in tool_calls:
+                    name=call["function"]["name"]
+                    args=json.loads(call["function"]["arguments"])
+                    log("tool_call",f"调用{name},参数{args}")
+                    result=run_tool(name,args)
+                    log("tool_result",result)
+                    print(f"[工具调用]{name}")
+                    messages.append({
+                        'role':"tool",
+                        "tool_call_id":call["id"],
+                        "content":result
+                    })
+                msg=call_llm(messages,tools=TOOLS)
+
+            reply=msg.get("content") or ""
+            messages.append(msg)
+            log("final_answer",reply)
+            print("大模型的回答是：",reply)
+        except (Exception,KeyboardInterrupt) as error:
+            # 目前在回合边界统一处理失败，不是自动重试机制
+            # Ctrl+C中断本轮后也返回输入位置
+            del messages[round_start:]
+            print("本轮未完成，已撤回本轮消息，错误类型:",type(error).__name__)
+            # 【新增】类型只是错误名称；详情才包含导致失败的具体原因。
+            # 显示前遮蔽本程序的密钥，避免异常文本意外带出凭证。
+            print("错误详情:", hide_api_keys(str(error)))
+            continue
+
+        # 自动保存放在工具循环全部结束，最终回答已加入messages之后
+        if save_session(messages):
+            print("会话已自动保存")
 
 if __name__=="__main__":
     main()

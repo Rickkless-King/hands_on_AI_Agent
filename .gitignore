@@ -224,3 +224,6 @@ traces/raw/
 traces/*.json
 traces/*.jsonl
 traces/*.txt
+
+# Local conversation history
+/sessions/
